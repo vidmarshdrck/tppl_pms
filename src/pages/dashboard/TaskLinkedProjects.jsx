@@ -19,8 +19,8 @@ function dateForInput(timestamp) {
 
 function NewProjectDialog({ user, initialProject, onClose, triggerRef }) {
   const [form, setForm] = useState(() => initialProject ? {
-    title: initialProject.title ?? '', description: initialProject.description ?? '', due: dateForInput(initialProject.due), departmentId: initialProject.departmentId ?? '', attachments: initialProject.attachments ?? [],
-  } : { title: '', description: '', due: '', departmentId: '', attachments: [] })
+    title: initialProject.title ?? '', description: initialProject.description ?? '', start: dateForInput(initialProject.start), due: dateForInput(initialProject.due), departmentId: initialProject.departmentId ?? '', attachments: initialProject.attachments ?? [],
+  } : { title: '', description: '', start: '', due: '', departmentId: '', attachments: [] })
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
   const dialogRef = useRef(null)
@@ -62,7 +62,11 @@ function NewProjectDialog({ user, initialProject, onClose, triggerRef }) {
       <form className="space-y-3 px-5 py-4" onSubmit={submit}>
         <label className="block text-xs font-semibold text-slate-700">Project name<input name="project-title" required maxLength={160} value={form.title} onChange={update('title')} className={FIELD_STYLE} /></label>
         {user.role === 'GM' && <label className="block text-xs font-semibold text-slate-700">Assign to department<select required disabled={Boolean(initialProject)} value={form.departmentId} onChange={update('departmentId')} className={FIELD_STYLE}><option value="">Select department</option>{departments.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>}
-        <label className="block text-xs font-semibold text-slate-700">Due date (optional)<input type="date" value={form.due} onChange={update('due')} className={FIELD_STYLE} /></label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs font-semibold text-slate-700">Start date (optional)<input type="date" value={form.start} max={form.due || undefined} onChange={update('start')} className={FIELD_STYLE} /></label>
+          <label className="block text-xs font-semibold text-slate-700">Due date (optional)<input type="date" value={form.due} min={form.start || undefined} onChange={update('due')} className={FIELD_STYLE} /></label>
+        </div>
+        <p className="text-xs text-slate-500">Projects with a due date in the same department cannot overlap. Without a start date, the project runs from the day it was created.</p>
         <label className="block text-xs font-semibold text-slate-700">Description (optional)<textarea rows={2} maxLength={600} value={form.description} onChange={update('description')} className={`${FIELD_STYLE} py-2`} /></label>
         <p className="text-xs text-slate-500">Progress is calculated from linked tasks marked Done. {initialProject ? 'Original creation time and assigned department are preserved.' : 'New projects start at 0%.'}</p>
         <AttachmentPicker files={form.attachments} onChange={attachments => setForm(current => ({ ...current, attachments }))} onBusy={setUploading} />
@@ -100,7 +104,8 @@ export default function TaskLinkedProjects({ embedded = false }) {
         {project.description && <p className="mt-2 text-sm text-slate-600">{project.description}</p>}
         <div className="mt-2"><AttachmentList files={project.attachments} /></div>
         <div role="progressbar" aria-label={`${project.title} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={project.progress} className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-[#B42318] transition-[width]" style={{ width: `${project.progress}%` }} /></div>
-        <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-slate-500"><span>{project.completedTasks} of {project.taskCount} linked tasks done</span>{project.due && <span>Due {new Date(project.due).toLocaleDateString([], { dateStyle: 'medium' })}</span>}</div>
+        <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-slate-500"><span>{project.completedTasks} of {project.taskCount} linked tasks done</span>{project.due && <span>{project.start ? `${new Date(project.start).toLocaleDateString([], { dateStyle: 'medium' })} to ` : 'Due '}{new Date(project.due).toLocaleDateString([], { dateStyle: 'medium' })}</span>}</div>
+        {project.overlapsWith && <div className="mt-2"><InlineMessage tone="negative">Dates overlap "{project.overlapsWith}". Edit the start or due date to fix this.</InlineMessage></div>}
       </CardContent></Card>)}
     </div>
     {projects.length === 0 && <Card><CardContent className="py-8 text-center text-sm text-slate-500">No projects have been created for {isDepartmentView ? 'this department' : 'the company'} yet.</CardContent></Card>}

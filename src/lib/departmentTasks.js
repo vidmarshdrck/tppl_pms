@@ -62,28 +62,93 @@ function withProgress(project, tasks) {
   return { ...project, taskCount: linked.length, completedTasks, progress: linked.length ? Math.round(completedTasks / linked.length * 100) : 0 }
 }
 
+// Flags projects saved before the overlap rule existed that still clash, so
+// the register shows which dates need fixing.
+function withOverlap(project, projects, tasks) {
+  if (isFinished(project, tasks)) return { ...project, overlapsWith: null }
+  return { ...project, overlapsWith: findOverlappingProject(project, projects, tasks)?.title ?? null }
+}
+
 export function listDepartmentProjects(user) {
   const dept = scope(user)
   const tasks = read()[dept] ?? []
-  return (readProjects()[dept] ?? []).map((project) => withProgress(project, tasks))
+  const projects = readProjects()[dept] ?? []
+  return projects.map((project) => withProgress(withOverlap(project, projects, tasks), tasks))
 }
 
 export function listCompanyProjects(user, departments) {
   if (!hasPermission(user, 'dashboard.org')) throw new Error('No company projects for this account.')
   const projectStore = readProjects()
   const taskStore = read()
-  return departments.flatMap(({ id, name }) => (projectStore[id] ?? []).map((project) => ({ ...withProgress(project, taskStore[id] ?? []), departmentId: id, departmentName: name })))
+  return departments.flatMap(({ id, name }) => {
+    const projects = projectStore[id] ?? []
+    const tasks = taskStore[id] ?? []
+    return projects.map((project) => ({ ...withProgress(withOverlap(project, projects, tasks), tasks), departmentId: id, departmentName: name }))
+  })
 }
 
-function insertProject(user, dept, { title, description, due, attachments }) {
+function parseDay(value, label) {
+  if (!value) return null
+  const time = new Date(`${value}T12:00:00`).getTime()
+  if (!Number.isFinite(time)) throw new Error(`Enter a valid ${label}.`)
+  return time
+}
+
+// A project with a deadline runs from its start date (or, when none was set,
+// the day it was created) to its due date. If it was created after its due
+// date, the period is just the due date itself.
+export function projectPeriod(project) {
+  if (!Number.isFinite(project?.due)) return null
+  const start = Number.isFinite(project.start) ? project.start : Number.isFinite(project.createdAt) ? project.createdAt : project.due
+  return { start: Math.min(start, project.due), end: project.due }
+}
+
+function isFinished(project, tasks) {
+  const linked = tasks.filter((task) => task.projectId === project.id)
+  return linked.length > 0 && linked.every((task) => task.status === 'Done')
+}
+
+const formatDay = (time) => new Date(time).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+
+// Projects with a deadline in the same department must not run at the same
+// time. Projects without a due date, and projects whose linked tasks are all
+// Done, are left out. One project may start on the day another is due.
+export function findOverlappingProject(candidate, projects, tasks = []) {
+  const period = projectPeriod(candidate)
+  if (!period) return null
+  return projects.find((other) => {
+    if (other.id === candidate.id || isFinished(other, tasks)) return false
+    const otherPeriod = projectPeriod(other)
+    return otherPeriod && period.start < otherPeriod.end && otherPeriod.start < period.end
+  }) ?? null
+}
+
+function assertNoOverlap(dept, candidate, projects) {
+  const clash = findOverlappingProject(candidate, projects, read()[dept] ?? [])
+  if (!clash) return
+  const mine = projectPeriod(candidate)
+  const theirs = projectPeriod(clash)
+  throw new Error(`These dates (${formatDay(mine.start)} to ${formatDay(mine.end)}) overlap "${clash.title}" (${formatDay(theirs.start)} to ${formatDay(theirs.end)}) in the same department. Choose a start date on or after ${formatDay(theirs.end)}, or move the due date before ${formatDay(theirs.start)}.`)
+}
+
+function projectDates({ start, due }) {
+  const dueAt = parseDay(due, 'due date')
+  const startAt = parseDay(start, 'start date')
+  if (startAt !== null && dueAt === null) throw new Error('Set a due date when you set a start date.')
+  if (startAt !== null && startAt > dueAt) throw new Error('The start date must be on or before the due date.')
+  return { startAt, dueAt }
+}
+
+function insertProject(user, dept, { title, description, start, due, attachments }) {
   const name = String(title ?? '').trim()
   if (!name || name.length > 160) throw new Error('Enter a project name of up to 160 characters.')
-  const dueAt = due ? new Date(`${due}T12:00:00`).getTime() : null
-  if (due && !Number.isFinite(dueAt)) throw new Error('Enter a valid due date.')
+  const { startAt, dueAt } = projectDates({ start, due })
   const createdAt = Date.now()
   const store = readProjects()
   const list = store[dept] ?? []
-  list.push({ id: `${dept}-p${createdAt}-${Math.random().toString(36).slice(2, 8)}`, title: name, description: String(description ?? '').trim().slice(0, 600), due: dueAt, attachments: validateAttachments(attachments), createdAt, createdBy: user.id })
+  const project = { id: `${dept}-p${createdAt}-${Math.random().toString(36).slice(2, 8)}`, title: name, description: String(description ?? '').trim().slice(0, 600), start: startAt, due: dueAt, attachments: validateAttachments(attachments), createdAt, createdBy: user.id }
+  assertNoOverlap(dept, project, list)
+  list.push(project)
   store[dept] = list
   writeProjects(store)
 }
@@ -99,16 +164,17 @@ export function addCompanyProject(user, departmentId, body, departments) {
   return insertProject(user, departmentId, body)
 }
 
-function reviseProject(user, dept, projectId, { title, description, due, attachments }) {
+function reviseProject(user, dept, projectId, { title, description, start, due, attachments }) {
   const store = readProjects()
   const list = store[dept] ?? []
   const index = list.findIndex((project) => project.id === projectId)
   if (index < 0) throw new Error('Project not found in this department.')
   const name = String(title ?? '').trim()
   if (!name || name.length > 160) throw new Error('Enter a project name of up to 160 characters.')
-  const dueAt = due ? new Date(`${due}T12:00:00`).getTime() : null
-  if (due && !Number.isFinite(dueAt)) throw new Error('Enter a valid due date.')
-  list[index] = { ...list[index], title: name, description: String(description ?? '').trim().slice(0, 600), due: dueAt, attachments: validateAttachments(attachments ?? list[index].attachments), updatedAt: Date.now(), updatedBy: user.id }
+  const { startAt, dueAt } = projectDates({ start, due })
+  const revised = { ...list[index], title: name, description: String(description ?? '').trim().slice(0, 600), start: startAt, due: dueAt, attachments: validateAttachments(attachments ?? list[index].attachments), updatedAt: Date.now(), updatedBy: user.id }
+  assertNoOverlap(dept, revised, list)
+  list[index] = revised
   store[dept] = list
   writeProjects(store)
 }

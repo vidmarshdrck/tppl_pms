@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addTask, addCompanyTask, addDepartmentProject, listCompanyTasks, listDepartmentProjects, listTasks, setTaskStatus, updateTask, updateCompanyTask, updateDepartmentProject, updateCompanyProject } from './departmentTasks.js'
+import { addTask, addCompanyTask, addCompanyProject, addDepartmentProject, findOverlappingProject, listCompanyProjects, listCompanyTasks, listDepartmentProjects, listTasks, projectPeriod, setTaskStatus, updateTask, updateCompanyTask, updateDepartmentProject, updateCompanyProject } from './departmentTasks.js'
 
 test('task creation recalculates priority and ignores a forged client value', () => {
   const previousStorage = globalThis.localStorage
@@ -147,4 +147,66 @@ test('saved task and project edits preserve identity and recompute derived value
     globalThis.localStorage = previousStorage
     globalThis.window = previousWindow
   }
+})
+
+test('projects with a deadline in the same department cannot overlap', () => {
+  const previousStorage = globalThis.localStorage
+  const previousWindow = globalThis.window
+  const records = new Map()
+  globalThis.localStorage = {
+    getItem: (key) => records.get(key) ?? null,
+    setItem: (key, value) => records.set(key, value),
+  }
+  globalThis.window = { dispatchEvent: () => {} }
+  try {
+    const ict = { id: 'ict_head', role: 'Dept Head', departmentId: 'ict' }
+    const finance = { id: 'finance_head', role: 'Dept Head', departmentId: 'finance' }
+    const gm = { id: 'gm', role: 'GM' }
+    const departments = [{ id: 'ict', name: 'ICT' }, { id: 'finance', name: 'Finance' }]
+
+    addDepartmentProject(ict, { title: 'Server room', start: '2027-02-01', due: '2027-03-31' })
+    assert.throws(() => addDepartmentProject(ict, { title: 'Network upgrade', start: '2027-03-15', due: '2027-04-30' }), /overlap "Server room"/)
+    assert.throws(() => addCompanyProject(gm, 'ict', { title: 'Inside it', start: '2027-02-10', due: '2027-02-20' }, departments), /overlap "Server room"/)
+    assert.throws(() => addDepartmentProject(ict, { title: 'Bad dates', start: '2027-05-10', due: '2027-05-01' }), /start date must be on or before/)
+    assert.throws(() => addDepartmentProject(ict, { title: 'No due', start: '2027-05-10' }), /Set a due date/)
+
+    // Starting on the day the other is due, other departments and undated projects are allowed.
+    addDepartmentProject(ict, { title: 'Network upgrade', start: '2027-03-31', due: '2027-04-30' })
+    addDepartmentProject(finance, { title: 'Budget system', start: '2027-02-01', due: '2027-03-31' })
+    addDepartmentProject(ict, { title: 'Ongoing support' })
+    assert.equal(listDepartmentProjects(ict).length, 3)
+    assert.ok(listDepartmentProjects(ict).every((project) => project.overlapsWith === null))
+
+    // Editing dates into another project's period is blocked too.
+    const upgrade = listDepartmentProjects(ict).find((project) => project.title === 'Network upgrade')
+    assert.throws(() => updateDepartmentProject(ict, upgrade.id, { title: 'Network upgrade', start: '2027-03-01', due: '2027-04-30' }), /overlap "Server room"/)
+    assert.equal(listDepartmentProjects(ict).find((project) => project.id === upgrade.id).start, new Date('2027-03-31T12:00:00').getTime())
+
+    // A project whose linked tasks are all Done no longer blocks new dates.
+    const serverRoom = listDepartmentProjects(ict).find((project) => project.title === 'Server room')
+    addTask(ict, { title: 'Install racks', affectedDepartment: 'Finance', category: 'Network', projectId: serverRoom.id })
+    const [rackTask] = listTasks(ict).filter((task) => task.projectId === serverRoom.id)
+    setTaskStatus(ict, rackTask.id, 'Done')
+    updateDepartmentProject(ict, upgrade.id, { title: 'Network upgrade', start: '2027-03-01', due: '2027-04-30' })
+
+    // Projects saved before the rule that still clash are flagged in the register.
+    const stored = JSON.parse(records.get('vpms-department-projects'))
+    stored.finance.push({ id: 'legacy', title: 'Old audit', due: new Date('2027-03-01T12:00:00').getTime(), start: new Date('2027-01-15T12:00:00').getTime(), createdAt: 1 })
+    records.set('vpms-department-projects', JSON.stringify(stored))
+    const flagged = listCompanyProjects(gm, departments).filter((project) => project.departmentId === 'finance')
+    assert.deepEqual(flagged.map((project) => project.overlapsWith).sort(), ['Budget system', 'Old audit'])
+  } finally {
+    globalThis.localStorage = previousStorage
+    globalThis.window = previousWindow
+  }
+})
+
+test('project period falls back to the creation day and ignores projects without a deadline', () => {
+  const day = (value) => new Date(`${value}T12:00:00`).getTime()
+  assert.equal(projectPeriod({ title: 'Undated', createdAt: day('2027-01-01') }), null)
+  assert.deepEqual(projectPeriod({ createdAt: day('2027-01-01'), due: day('2027-02-01') }), { start: day('2027-01-01'), end: day('2027-02-01') })
+  assert.deepEqual(projectPeriod({ createdAt: day('2027-03-01'), due: day('2027-02-01') }), { start: day('2027-02-01'), end: day('2027-02-01') })
+  const existing = [{ id: 'a', title: 'A', createdAt: day('2027-01-01'), due: day('2027-02-01') }]
+  assert.equal(findOverlappingProject({ id: 'b', createdAt: day('2027-01-20'), due: day('2027-03-01') }, existing)?.title, 'A')
+  assert.equal(findOverlappingProject({ id: 'b', createdAt: day('2027-01-20') }, existing), null)
 })
