@@ -191,6 +191,11 @@ export function setTaskStatus(user, taskId, status) {
   const list = store[dept] ?? []
   const task = list.find((x) => x.id === taskId)
   if (!task) throw new Error('Task not found.')
+  // Timestamps for the Task log: when work started and when it was finished.
+  const now = Date.now()
+  if (status === 'In progress' && !task.startedAt) task.startedAt = now
+  if (status === 'Done' && task.status !== 'Done') { task.completedAt = now; task.completedBy = user.id }
+  if (status !== 'Done') { delete task.completedAt; delete task.completedBy }
   task.status = status
   store[dept] = list
   write(store)

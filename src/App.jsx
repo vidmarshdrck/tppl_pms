@@ -23,6 +23,7 @@ import KpiSetup from './pages/dashboard/KpiSetup.jsx'
 import KpiEntry from './pages/dashboard/KpiEntry.jsx'
 import KpiApprovals from './pages/dashboard/KpiApprovals.jsx'
 import Kpi, { KpiIndex } from './pages/dashboard/Kpi.jsx'
+import TaskLog from './pages/dashboard/TaskLog.jsx'
 
 function ProtectedRoute() {
   const { user } = useAuth()
@@ -70,6 +71,7 @@ export default function App() {
           <Route path="activities" element={<Activities basePath="/activities" />}>
             <Route index element={<DepartmentSupport />} />
             <Route path="projects" element={<TaskLinkedProjects />} />
+            <Route path="log" element={<TaskLog />} />
           </Route>
         </Route>
         <Route path="kpi" element={<Kpi />}>
@@ -101,6 +103,7 @@ export default function App() {
           <Route path="support-overview" element={<Activities />}>
             <Route index element={<CompanyActivities />} />
             <Route path="projects" element={<Projects />} />
+            <Route path="log" element={<TaskLog />} />
           </Route>
         </Route>
         <Route element={<RequirePermission permission="system.configure" />}>

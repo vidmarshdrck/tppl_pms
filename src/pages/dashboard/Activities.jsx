@@ -4,6 +4,7 @@ export default function Activities({ basePath = '/support-overview' }) {
   const tabs = [
     { path: basePath, label: 'Activities', end: true },
     { path: `${basePath}/projects`, label: 'Projects' },
+    { path: `${basePath}/log`, label: 'Task log' },
   ]
   return (
     <div className="space-y-5">
