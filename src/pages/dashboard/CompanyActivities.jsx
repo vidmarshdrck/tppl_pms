@@ -6,6 +6,7 @@ import { AttachmentList } from '../../components/ui/Attachments.jsx'
 import { InlineMessage } from '../../components/ui/InlineMessage.jsx'
 import { StatusBadge } from '../../components/ui/StatusBadge.jsx'
 import TaskCreateDialog from '../../components/ui/TaskCreateDialog.jsx'
+import TaskRating from '../../components/ui/TaskRating.jsx'
 import { departments } from '../../data/scorecardData.js'
 import { TASK_STATUSES, addCompanyTask, updateCompanyTask, listCompanyTasks, listCompanyProjects, subscribeToTasks } from '../../lib/departmentTasks.js'
 
@@ -41,6 +42,7 @@ export default function CompanyActivities() {
           {task.description && <p className="mt-1 text-sm text-slate-500">{task.description}</p>}
           <div className="mt-2"><AttachmentList files={task.attachments} /></div>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500"><span className="font-semibold text-slate-700">Assigned to {task.departmentName}</span><StatusBadge tone={PRIORITY_TONE[task.priority]} label={task.priority} />{task.affectedDepartment && task.category && <span>{task.affectedDepartment} · {task.category}</span>}{task.projectId && <span>Project: {projects.find((project) => project.id === task.projectId)?.title ?? 'Unavailable'}</span>}{task.createdAt && <span>Created {new Date(task.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span>}<span>Due {new Date(task.due).toLocaleDateString([], { dateStyle: 'medium' })}</span></div>
+          {task.status === 'Done' && <div className="mt-2"><TaskRating rating={task.rating} taskTitle={task.title} /></div>}
         </CardContent></Card>)}{tasks.length === 0 && <Card><CardContent className="py-8 text-center text-sm text-slate-500">No company tasks yet.</CardContent></Card>}</div>
         <p className="text-center text-xs text-slate-400">Development preview: tasks are stored in this browser only.</p>
       </>}

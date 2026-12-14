@@ -11,6 +11,19 @@ const CHANGE_EVENT = 'vpms:tasks-changed'
 
 export const TASK_STATUSES = ['To do', 'In progress', 'Blocked', 'Done']
 
+// HOD rating of how well a completed task was done: 1 to 5 stars.
+export const RATING_LEVELS = [
+  { stars: 1, label: 'Done, but not that good' },
+  { stars: 2, label: 'Fair' },
+  { stars: 3, label: 'Good' },
+  { stars: 4, label: 'Very good' },
+  { stars: 5, label: 'Excellent, best work' },
+]
+
+export function ratingLabel(stars) {
+  return RATING_LEVELS.find((level) => level.stars === stars)?.label ?? ''
+}
+
 const DAY = 86400000
 
 function readStore(key) {
@@ -192,6 +205,23 @@ export function setTaskStatus(user, taskId, status) {
   const task = list.find((x) => x.id === taskId)
   if (!task) throw new Error('Task not found.')
   task.status = status
+  // A rating describes finished work, so reopening the task clears it.
+  if (status !== 'Done') delete task.rating
+  store[dept] = list
+  write(store)
+}
+
+// Only the head of the task's own department rates it, and only once it is Done.
+export function rateTask(user, taskId, stars) {
+  if (user?.role !== 'Dept Head') throw new Error('Only the head of department can rate a task.')
+  const dept = scope(user)
+  if (!Number.isInteger(stars) || stars < 1 || stars > 5) throw new Error('Choose a rating from 1 to 5 stars.')
+  const store = read()
+  const list = store[dept] ?? []
+  const task = list.find((x) => x.id === taskId)
+  if (!task) throw new Error('Task not found.')
+  if (task.status !== 'Done') throw new Error('A task can be rated once it is done.')
+  task.rating = { stars, ratedBy: user.id, ratedAt: Date.now() }
   store[dept] = list
   write(store)
 }

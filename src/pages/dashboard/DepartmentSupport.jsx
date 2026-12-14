@@ -5,9 +5,10 @@ import { StatusBadge } from '../../components/ui/StatusBadge.jsx'
 import { AttachmentList } from '../../components/ui/Attachments.jsx'
 import { InlineMessage } from '../../components/ui/InlineMessage.jsx'
 import TaskCreateDialog from '../../components/ui/TaskCreateDialog.jsx'
+import TaskRating from '../../components/ui/TaskRating.jsx'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { departments } from '../../data/scorecardData.js'
-import { TASK_STATUSES, subscribeToTasks, listTasks, listDepartmentProjects, addTask, updateTask, setTaskStatus } from '../../lib/departmentTasks.js'
+import { TASK_STATUSES, subscribeToTasks, listTasks, listDepartmentProjects, addTask, updateTask, setTaskStatus, rateTask } from '../../lib/departmentTasks.js'
 
 const PRIORITY_TONE = { Low: 'neutral', Medium: 'caution', High: 'warning', Critical: 'negative' }
 const STATUS_TONE = { 'To do': 'neutral', 'In progress': 'caution', Blocked: 'negative', Done: 'positive' }
@@ -63,6 +64,7 @@ export default function DepartmentSupport() {
                   {t.createdAt && <span>Created {new Date(t.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span>}
                   <span>Due {new Date(t.due).toLocaleDateString([], { dateStyle: 'medium' })}</span>
                 </div>
+                {t.status === 'Done' && <div className="mt-2"><TaskRating rating={t.rating} taskTitle={t.title} onRate={user.role === 'Dept Head' ? (stars) => act(() => rateTask(user, t.id, stars)) : undefined} /></div>}
               </div>
               <div className="flex items-start gap-2">
                 <button type="button" aria-label={`Edit ${t.title}`} title="Edit task" onClick={(event) => { editTriggerRef.current = event.currentTarget; setEditingTask(t) }} className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"><Pencil size={16} /></button>

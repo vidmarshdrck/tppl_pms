@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addTask, addCompanyTask, addDepartmentProject, listCompanyTasks, listDepartmentProjects, listTasks, setTaskStatus, updateTask, updateCompanyTask, updateDepartmentProject, updateCompanyProject } from './departmentTasks.js'
+import { RATING_LEVELS, rateTask, addTask, addCompanyTask, addDepartmentProject, listCompanyTasks, listDepartmentProjects, listTasks, setTaskStatus, updateTask, updateCompanyTask, updateDepartmentProject, updateCompanyProject } from './departmentTasks.js'
 
 test('task creation recalculates priority and ignores a forged client value', () => {
   const previousStorage = globalThis.localStorage
@@ -143,6 +143,52 @@ test('saved task and project edits preserve identity and recompute derived value
     globalThis.localStorage.setItem = () => { throw new Error('Storage full') }
     assert.throws(() => updateTask(ict, task.id, { title: 'Unsaved', affectedDepartment: 'Finance', category: 'Network' }), /could not be saved/)
     assert.equal(listTasks(ict)[0].title, 'Revised task')
+  } finally {
+    globalThis.localStorage = previousStorage
+    globalThis.window = previousWindow
+  }
+})
+
+test('only the HOD rates a done task from 1 to 5 stars, and reopening clears it', () => {
+  const previousStorage = globalThis.localStorage
+  const previousWindow = globalThis.window
+  const records = new Map()
+  globalThis.localStorage = {
+    getItem: (key) => records.get(key) ?? null,
+    setItem: (key, value) => records.set(key, value),
+  }
+  globalThis.window = { dispatchEvent: () => {} }
+  try {
+    const head = { id: 'ict_head', role: 'Dept Head', departmentId: 'ict' }
+    const staff = { id: 'ict_staff', role: 'Staff', departmentId: 'ict' }
+    const otherHead = { id: 'finance_head', role: 'Dept Head', departmentId: 'finance' }
+    const gm = { id: 'gm', role: 'GM' }
+    addTask(staff, { title: 'Replace switch', affectedDepartment: 'Finance', category: 'Network' })
+    const [task] = listTasks(head)
+
+    assert.throws(() => rateTask(head, task.id, 4), /once it is done/)
+    setTaskStatus(staff, task.id, 'Done')
+    assert.throws(() => rateTask(staff, task.id, 4), /Only the head of department/)
+    assert.throws(() => rateTask(gm, task.id, 4), /Only the head of department/)
+    assert.throws(() => rateTask(otherHead, task.id, 4), /Task not found/)
+    for (const bad of [0, 6, 2.5, '5', null]) assert.throws(() => rateTask(head, task.id, bad), /1 to 5 stars/)
+
+    rateTask(head, task.id, 5)
+    let saved = listTasks(head)[0]
+    assert.equal(saved.rating.stars, 5)
+    assert.equal(saved.rating.ratedBy, 'ict_head')
+    assert.ok(saved.rating.ratedAt > 0)
+
+    rateTask(head, task.id, 1)
+    assert.equal(listTasks(head)[0].rating.stars, 1)
+    updateTask(head, task.id, { title: 'Replace core switch', affectedDepartment: 'Finance', category: 'Network' })
+    assert.equal(listTasks(head)[0].rating.stars, 1)
+
+    setTaskStatus(staff, task.id, 'In progress')
+    saved = listTasks(head)[0]
+    assert.equal(saved.rating, undefined)
+    assert.deepEqual(RATING_LEVELS.map((level) => level.stars), [1, 2, 3, 4, 5])
+    assert.equal(RATING_LEVELS[0].label, 'Done, but not that good')
   } finally {
     globalThis.localStorage = previousStorage
     globalThis.window = previousWindow
